@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VAST Tester — Raizes Tech</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; background: #f5f5f5; color: #222; padding: 24px; }
+    h1 { font-size: 18px; font-weight: 500; margin-bottom: 4px; }
+    p.sub { font-size: 13px; color: #666; margin-bottom: 20px; }
+
+    .top-row { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px; border: 1px solid #e0e0e0; }
+    .inputs-card { flex: 1; min-width: 280px; }
+    .player-row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+
+    label { font-size: 13px; color: #555; display: block; margin-bottom: 4px; }
+    input[type="text"], textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid #ddd;
+      border-radius: 6px; font-size: 13px; background: #fff; margin-bottom: 12px;
+    }
+    textarea { height: 80px; resize: vertical; }
+    button {
+      padding: 9px 18px; background: #1a73e8; color: #fff;
+      border: none; border-radius: 6px; font-size: 14px;
+      cursor: pointer; margin-right: 8px; margin-bottom: 8px;
+    }
+    button:hover { background: #1558b0; }
+    button.sec { background: #fff; color: #1a73e8; border: 1px solid #1a73e8; }
+    button.sec:hover { background: #e8f0fe; }
+
+    /* Player — tamanho fixo pequeno */
+    #player-card { flex: 0 0 auto; }
+    #video-container {
+      position: relative; width: 480px; max-width: 100%;
+      background: #000; border-radius: 8px; overflow: hidden;
+    }
+    #video-container.is-audio {
+      height: 60px;
+      background: #1e1e1e;
+    }
+    #video-container.is-video {
+      aspect-ratio: 16/9;
+    }
+    #content-element { width: 100%; height: 100%; display: block; }
+    #ad-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+
+    /* Audio bar visual */
+    #audio-bar {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 0 16px;
+      height: 60px;
+      color: #fff;
+      font-size: 13px;
+    }
+    #audio-bar.visible { display: flex; }
+    #audio-pulse {
+      display: flex; gap: 3px; align-items: center;
+    }
+    #audio-pulse span {
+      display: inline-block; width: 4px; background: #4ec9b0;
+      border-radius: 2px; animation: pulse 1s infinite ease-in-out;
+    }
+    #audio-pulse span:nth-child(1) { height: 12px; animation-delay: 0s; }
+    #audio-pulse span:nth-child(2) { height: 20px; animation-delay: 0.15s; }
+    #audio-pulse span:nth-child(3) { height: 28px; animation-delay: 0.3s; }
+    #audio-pulse span:nth-child(4) { height: 20px; animation-delay: 0.45s; }
+    #audio-pulse span:nth-child(5) { height: 12px; animation-delay: 0.6s; }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.4; transform: scaleY(0.7); }
+      50% { opacity: 1; transform: scaleY(1); }
+    }
+    #audio-label { color: #9cdcfe; font-size: 12px; }
+
+    /* Companion */
+    .companion-label { font-size: 12px; color: #888; margin: 0 0 6px; }
+    #companion-slot {
+      width: 300px; height: 250px; background: #e8e8e8;
+      border: 2px dashed #ccc; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; color: #999; overflow: hidden; cursor: pointer;
+      flex-shrink: 0;
+    }
+    #companion-slot img { width: 100%; height: 100%; object-fit: contain; }
+
+    #log {
+      background: #1e1e1e; color: #ccc; font-family: monospace;
+      font-size: 12px; padding: 12px; border-radius: 6px;
+      height: 200px; overflow-y: auto; margin-top: 16px; white-space: pre-wrap;
+    }
+    #log .ok  { color: #4ec9b0; }
+    #log .err { color: #f48771; }
+    #log .inf { color: #9cdcfe; }
+
+    #sdk-status { font-size: 12px; margin-bottom: 10px; padding: 6px 10px; border-radius: 4px; }
+    #sdk-status.loading { background: #fff3cd; color: #856404; }
+    #sdk-status.ready   { background: #d4edda; color: #155724; }
+    #sdk-status.error   { background: #f8d7da; color: #721c24; }
+  </style>
+</head>
+<body>
+
+<h1>VAST Tester</h1>
+<p class="sub">Teste tags VAST com companion ads e visualize os eventos em tempo real.</p>
+
+<div id="sdk-status" class="loading">Carregando IMA SDK...</div>
+
+<div class="top-row">
+  <div class="card inputs-card">
+    <label>URL da tag VAST</label>
+    <input type="text" id="vast-url" placeholder="https://adserver.raizes.tech/creative/.../tag" />
+    <label>— ou cole o XML diretamente —</label>
+    <textarea id="vast-xml" placeholder='<VAST version="3.0">...</VAST>'></textarea>
+    <button onclick="loadAd()">&#9654; Carregar anuncio</button>
+    <button class="sec" onclick="clearLog()">Limpar log</button>
+  </div>
+</div>
+
+<div class="player-row">
+  <div class="card" id="player-card">
+    <div id="video-container" class="is-video">
+      <video id="content-element" playsinline></video>
+      <div id="ad-container">
+        <div id="audio-bar">
+          <div id="audio-pulse">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <span id="audio-label">Reproduzindo audio...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="flex: 0 0 auto;">
+    <div class="companion-label">Slot companion (300x250)</div>
+    <div id="companion-slot">sem companion</div>
+  </div>
+</div>
+
+<div id="log"><span class="inf">Aguardando anuncio...</span></div>
+
+<script>
+  var _imaReady = false;
+  var adsLoader, adsManager, adDisplayContainer;
+  var _companionClickUrl = null;
+  var _isAudio = false;
+  var log = document.getElementById('log');
+
+  function addLog(msg, type) {
+    type = type || 'inf';
+    var time = new Date().toLocaleTimeString('pt-BR');
+    log.innerHTML += '\n<span class="' + type + '">[' + time + '] ' + msg + '</span>';
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function clearLog() {
+    log.innerHTML = '<span class="inf">Log limpo.</span>';
+  }
+
+  function onIMALoaded() {
+    _imaReady = true;
+    var s = document.getElementById('sdk-status');
+    s.textContent = 'IMA SDK carregado e pronto.';
+    s.className = 'ready';
+    addLog('IMA SDK pronto.', 'ok');
+  }
+
+  function onIMAError() {
+    var s = document.getElementById('sdk-status');
+    s.textContent = 'Falha ao carregar IMA SDK.';
+    s.className = 'error';
+    addLog('Erro ao carregar IMA SDK.', 'err');
+  }
+
+  function detectAudio(xmlStr) {
+    return xmlStr.indexOf('audio/') !== -1 && xmlStr.indexOf('video/') === -1;
+  }
+
+  function setAudioMode(isAudio) {
+    _isAudio = isAudio;
+    var container = document.getElementById('video-container');
+    var audioBar = document.getElementById('audio-bar');
+    if (isAudio) {
+      container.className = 'is-audio';
+      audioBar.classList.add('visible');
+    } else {
+      container.className = 'is-video';
+      audioBar.classList.remove('visible');
+    }
+  }
+
+  function parseCompanionFromXml(xmlStr) {
+    try {
+      var parser = new DOMParser();
+      var doc = parser.parseFromString(xmlStr, 'text/xml');
+      var companion = doc.querySelector('Companion');
+      if (!companion) return null;
+      var resource = companion.querySelector('StaticResource');
+      var click = companion.querySelector('CompanionClickThrough');
+      var tracking = companion.querySelector('CompanionClickTracking');
+      if (!resource) return null;
+      return {
+        imageUrl: resource.textContent.trim(),
+        clickUrl: click ? click.textContent.trim() : null,
+        trackingUrl: tracking ? tracking.textContent.trim() : null,
+        width: companion.getAttribute('width'),
+        height: companion.getAttribute('height')
+      };
+    } catch(e) { return null; }
+  }
+
+  function renderCompanion(data) {
+    var slot = document.getElementById('companion-slot');
+    _companionClickUrl = data.clickUrl;
+    slot.innerHTML = '<img src="' + data.imageUrl + '" alt="companion">';
+    slot.onclick = function() {
+      if (data.trackingUrl) {
+        new Image().src = data.trackingUrl;
+        addLog('Click tracking disparado.', 'ok');
+      }
+      if (_companionClickUrl) {
+        addLog('Click companion -> ' + _companionClickUrl, 'ok');
+        window.open(_companionClickUrl, '_blank');
+      }
+    };
+    addLog('Companion renderizado (' + data.width + 'x' + data.height + ').', 'ok');
+  }
+
+  function initIMA() {
+    var adContainer = document.getElementById('ad-container');
+    var video = document.getElementById('content-element');
+    adDisplayContainer = new google.ima.AdDisplayContainer(adContainer, video);
+    adsLoader = new google.ima.AdsLoader(adDisplayContainer);
+    adsLoader.addEventListener(google.ima.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED, onAdsManagerLoaded);
+    adsLoader.addEventListener(google.ima.AdErrorEvent.Type.AD_ERROR, onAdError);
+  }
+
+  function startIMA(xml) {
+    if (!adDisplayContainer) initIMA();
+    adDisplayContainer.initialize();
+    var video = document.getElementById('content-element');
+    var adsRequest = new google.ima.AdsRequest();
+    if (xml) {
+      adsRequest.adsResponse = xml;
+    } else {
+      adsRequest.adTagUrl = document.getElementById('vast-url').value.trim();
+    }
+    adsRequest.linearAdSlotWidth = video.clientWidth || 480;
+    adsRequest.linearAdSlotHeight = _isAudio ? 60 : (video.clientHeight || 270);
+    if (adsManager) { adsManager.destroy(); adsManager = null; }
+    adsLoader.requestAds(adsRequest);
+  }
+
+  function processXml(xmlStr) {
+    var isAudio = detectAudio(xmlStr);
+    setAudioMode(isAudio);
+    var companionData = parseCompanionFromXml(xmlStr);
+    if (companionData) renderCompanion(companionData);
+    else addLog('Sem companion no XML.', 'inf');
+    startIMA(xmlStr);
+  }
+
+  function loadAd() {
+    if (!_imaReady || typeof google === 'undefined' || !google.ima) {
+      addLog('IMA SDK ainda nao esta pronto.', 'err');
+      return;
+    }
+    var url = document.getElementById('vast-url').value.trim();
+    var xml = document.getElementById('vast-xml').value.trim();
+    if (!url && !xml) {
+      addLog('Informe a URL ou o XML.', 'err');
+      return;
+    }
+
+    // Reset
+    document.getElementById('companion-slot').innerHTML = 'sem companion';
+    document.getElementById('companion-slot').onclick = null;
+    _companionClickUrl = null;
+    setAudioMode(false);
+
+    if (xml) {
+      processXml(xml);
+    } else {
+      addLog('Buscando XML via URL...', 'inf');
+      fetch(url)
+        .then(function(res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.text();
+        })
+        .then(function(xmlStr) {
+          addLog('XML recebido.', 'inf');
+          processXml(xmlStr);
+        })
+        .catch(function(err) {
+          addLog('Nao foi possivel buscar XML (' + err.message + '). Tentando via IMA direto.', 'err');
+          startIMA(null);
+        });
+    }
+  }
+
+  function onAdsManagerLoaded(e) {
+    addLog('AdsManager carregado.', 'ok');
+    var video = document.getElementById('content-element');
+    adsManager = e.getAdsManager(video);
+
+    var types = [
+      google.ima.AdEvent.Type.LOADED,
+      google.ima.AdEvent.Type.STARTED,
+      google.ima.AdEvent.Type.FIRST_QUARTILE,
+      google.ima.AdEvent.Type.MIDPOINT,
+      google.ima.AdEvent.Type.THIRD_QUARTILE,
+      google.ima.AdEvent.Type.COMPLETE,
+      google.ima.AdEvent.Type.IMPRESSION,
+      google.ima.AdEvent.Type.CLICK,
+      google.ima.AdEvent.Type.VIEWABLE_IMPRESSION,
+      google.ima.AdEvent.Type.ALL_ADS_COMPLETED,
+    ];
+
+    types.forEach(function(type) {
+      adsManager.addEventListener(type, function(ev) {
+        addLog('Evento: ' + ev.type, 'ok');
+        if (ev.type === google.ima.AdEvent.Type.LOADED) {
+          try {
+            var ad = ev.getAd();
+            if (ad) {
+              var companions = ad.getCompanionAds(300, 250);
+              if (companions && companions.length > 0) {
+                var imgUrl = companions[0].getResourceValue();
+                if (imgUrl && document.getElementById('companion-slot').innerHTML === 'sem companion') {
+                  renderCompanion({ imageUrl: imgUrl, clickUrl: _companionClickUrl, trackingUrl: null, width: 300, height: 250 });
+                }
+              }
+            }
+          } catch(err) {}
+        }
+      });
+    });
+
+    adsManager.addEventListener(google.ima.AdErrorEvent.Type.AD_ERROR, onAdError);
+
+    try {
+      var w = _isAudio ? 480 : (video.clientWidth || 480);
+      var h = _isAudio ? 60 : (video.clientHeight || 270);
+      adsManager.init(w, h, google.ima.ViewMode.NORMAL);
+      adsManager.start();
+      addLog('Anuncio iniciado.', 'ok');
+    } catch (err) {
+      addLog('Erro ao iniciar: ' + err.message, 'err');
+    }
+  }
+
+  function onAdError(e) {
+    addLog('Erro: ' + e.getError().toString(), 'err');
+    if (adsManager) adsManager.destroy();
+  }
+</script>
+<script src="https://imasdk.googleapis.com/js/sdkloader/ima3.js" onload="onIMALoaded()" onerror="onIMAError()"></script>
+</body>
+</html>
